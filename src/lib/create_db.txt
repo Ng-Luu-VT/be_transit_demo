@@ -1,0 +1,198 @@
+docker exec -i mongo_containers \
+  mongosh -u root -p 'hihihaha2026' --authenticationDatabase admin --quiet <<'MJS'
+const dbx = db.getSiblingDB('transit_database');
+
+function createOrUpdateCollection(name, options) {
+  if (dbx.getCollectionNames().includes(name)) {
+    // Cập nhật validator nếu collection đã tồn tại
+    const cmd = Object.assign({ collMod: name }, options);
+    print(`Updating validator for ${name} ...`);
+    printjson(dbx.runCommand(cmd));
+  } else {
+    // Tạo collection mới với validator
+    print(`Creating collection ${name} ...`);
+    printjson(dbx.createCollection(name, options));
+  }
+}
+
+/* ===== places_reviews ===== */
+const places_reviews_validator = {
+  $jsonSchema: {
+    bsonType: 'object',
+    required: ['place_id','title','address','location','time_created'],
+    properties: {
+      place_id: { bsonType: 'string' },
+      title: { bsonType: 'string' },
+      address: { bsonType: 'string' },
+      google_maps_url: { bsonType: ['string','null'] },
+      types: { bsonType: ['array','null'], items: { bsonType: 'string' } },
+      note: { bsonType: ['string','null'] },
+      thumbnail_url: { bsonType: ['string','null'] },
+      owner: {
+        bsonType: ['object','null'],
+        required: ['id','name'],
+        properties: { id: { bsonType: 'string' }, name: { bsonType: 'string' } }
+      },
+      allocated_staff: { bsonType: ['array','null'], items: { bsonType: 'string' } },
+      location: {
+        bsonType: 'object',
+        required: ['type','coordinates'],
+        properties: {
+          type: { enum: ['Point'] },
+          coordinates: {
+            bsonType: 'array',
+            items: [{ bsonType: 'double' }, { bsonType: 'double' }],
+            minItems: 2, maxItems: 2
+          }
+        }
+      },
+      time_created: { bsonType: 'date' },
+      time_update: { bsonType: ['date','null'] }
+    }
+  }
+};
+createOrUpdateCollection('places_reviews', {
+  validator: places_reviews_validator,
+  validationLevel: 'strict',
+  validationAction: 'error'
+});
+
+/* ===== transit_trip ===== */
+const transit_trip_validator = {
+  $jsonSchema: {
+    bsonType: 'object',
+    required: ['_id','trip','node_status','create_at'],
+    properties: {
+      _id: { bsonType: 'string', pattern: '^[a-f0-9]{32}$' },
+      trip: {
+        bsonType: 'object',
+        required: ['id','departure_time'],
+        properties: {
+          id: { bsonType: 'string' },
+          departure_time: { bsonType: 'date' },
+          license_plate_number: { bsonType: ['string','null'] }
+        }
+      },
+      office_transit: {
+        bsonType: ['object','null'],
+        properties: { id: { bsonType: 'string' }, name: { bsonType: 'string' } }
+      },
+      pickup_locations: {
+        bsonType: ['array','null'],
+        items: {
+          bsonType: 'object',
+          required: ['_id','address','location_status'],
+          properties: {
+            _id: { bsonType: 'string', pattern: '^[a-f0-9]{32}$' },
+            address: { bsonType: 'string' },
+            customers: {
+              bsonType: ['array','null'],
+              items: {
+                bsonType: 'object',
+                required: ['customer_name','number_of_guests','have_bulky_luggage'],
+                properties: {
+                  customer_name: { bsonType: 'string' },
+                  customer_phone: { bsonType: ['string','null'] },
+                  number_of_guests: { bsonType: 'int', minimum: 1 },
+                  have_bulky_luggage: { bsonType: 'bool' }
+                }
+              }
+            },
+            location_status: { enum: ['ACTIVE','INACTIVE'] }
+          }
+        }
+      },
+      drop_off_locations: {
+        bsonType: ['array','null'],
+        items: {
+          bsonType: 'object',
+          required: ['_id','address','location_status'],
+          properties: {
+            _id: { bsonType: 'string', pattern: '^[a-f0-9]{32}$' },
+            address: { bsonType: 'string' },
+            customers: {
+              bsonType: ['array','null'],
+              items: {
+                bsonType: 'object',
+                required: ['customer_name','number_of_guests','have_bulky_luggage'],
+                properties: {
+                  customer_name: { bsonType: 'string' },
+                  customer_phone: { bsonType: ['string','null'] },
+                  number_of_guests: { bsonType: 'int', minimum: 1 },
+                  have_bulky_luggage: { bsonType: 'bool' }
+                }
+              }
+            },
+            location_status: { enum: ['ACTIVE','INACTIVE'] }
+          }
+        }
+      },
+      create_by: { bsonType: ['string','null'] },
+      create_at: { bsonType: 'date' },
+      update_by: { bsonType: ['string','null'] },
+      update_at: { bsonType: ['date','null'] },
+      node_status: { enum: ['DEPARTED','IN_TRANSIT','COMPLETED'] }
+    }
+  }
+};
+createOrUpdateCollection('transit_trip', {
+  validator: transit_trip_validator,
+  validationLevel: 'strict',
+  validationAction: 'error'
+});
+
+/* ===== transit_locations ===== */
+const transit_locations_validator = {
+  $jsonSchema: {
+    bsonType: 'object',
+    required: ['place_id','title','address','location','time_created'],
+    properties: {
+      place_id: { bsonType: 'string', pattern: '^[a-f0-9]{32}$', description: 'md5(…) 32 hex, unique' },
+      title: { bsonType: 'string' },
+      address: { bsonType: 'string' },
+      google_maps_url: { bsonType: ['string','null'] },
+      types: { bsonType: ['array','null'], items: { bsonType: 'string' } },
+      note: { bsonType: ['string','null'] },
+      thumbnail_url: { bsonType: ['string','null'] },
+      owner: {
+        bsonType: ['object','null'],
+        required: ['id','name'],
+        properties: { id: { bsonType: 'string' }, name: { bsonType: 'string' } }
+      },
+      allocated_staff: {
+        bsonType: ['array','null'],
+        items: {
+          bsonType: 'object',
+          required: ['id','name'],
+          properties: { id: { bsonType: 'string' }, name: { bsonType: 'string' } }
+        }
+      },
+      location: {
+        bsonType: 'object',
+        required: ['type','coordinates'],
+        properties: {
+          type: { enum: ['Point'] },
+          coordinates: {
+            bsonType: 'array',
+            items: [{ bsonType: 'double' }, { bsonType: 'double' }],
+            minItems: 2, maxItems: 2
+          }
+        }
+      },
+      time_created: { bsonType: 'date' },
+      time_update: { bsonType: ['date','null'] }
+    }
+  }
+};
+createOrUpdateCollection('transit_locations', {
+  validator: transit_locations_validator,
+  validationLevel: 'strict',
+  validationAction: 'error'
+});
+
+/* (Tuỳ chọn) Tạo index phù hợp nếu cần */
+dbx.places_reviews.createIndex({ location: '2dsphere' });
+dbx.transit_locations.createIndex({ location: '2dsphere' });
+
+print('Done.');
+MJS
